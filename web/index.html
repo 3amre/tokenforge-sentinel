@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TokenForge Sentinel — OAuth2/JWT &amp; Session Security Workbench</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">TF</div>
+      <div>
+        <h1>TokenForge Sentinel</h1>
+        <p class="subtitle">Zero-Dependency OAuth2 / JWT &amp; Session Cryptographic Workbench</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span id="healthBadge" class="pill pill-neutral">Connecting...</span>
+      <span id="activeKidBadge" class="pill pill-info">Active KID: —</span>
+      <button id="refreshAllBtn" class="btn btn-ghost" type="button">Refresh Telemetry</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI Telemetry Strip -->
+    <section class="kpi-grid" aria-label="Live Telemetry">
+      <article class="kpi-card">
+        <span class="kpi-label">Total Audit Events</span>
+        <strong id="kpiTotal" class="kpi-value">—</strong>
+        <span id="kpiReplayWindow" class="kpi-sub">Active JTI window: —</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Allow / Deny Split</span>
+        <strong id="kpiAllowDeny" class="kpi-value">—</strong>
+        <span id="kpiDenyRate" class="kpi-sub">Deny rate: —</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">JTI Replay Blocks</span>
+        <strong id="kpiReplayBlocks" class="kpi-value">—</strong>
+        <span class="kpi-sub">Pre-auth-safe consumption</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Verify Latency (p50 / p95 / p99)</span>
+        <strong id="kpiLatency" class="kpi-value">—</strong>
+        <span id="kpiLatencyMax" class="kpi-sub">Avg / Max: —</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Clock-Skew Edge Cases</span>
+        <strong id="kpiSkew" class="kpi-value">—</strong>
+        <span class="kpi-sub">Grace allowed vs rejected</span>
+      </article>
+    </section>
+
+    <!-- Primary Workbench: Issuer + Inspector/Verifier -->
+    <section class="workbench-grid">
+      <!-- Token Issuer Studio -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>1. Token Issuer Studio</h2>
+          <span class="badge">POST /api/tokens/issue</span>
+        </div>
+        <form id="issueForm" class="form-grid">
+          <label>
+            Subject (<code>sub</code>)
+            <input id="issueSub" type="text" value="svc-checkout@tokenforge.local" required />
+          </label>
+          <label>
+            Issuer (<code>iss</code>)
+            <input id="issueIss" type="text" value="https://auth.tokenforge.local" required />
+          </label>
+          <label>
+            Audience (<code>aud</code>)
+            <input id="issueAud" type="text" value="tokenforge-api" required />
+          </label>
+          <label>
+            OAuth2 Scopes (<code>scope</code>)
+            <input id="issueScope" type="text" value="read:orders write:payments" />
+          </label>
+          <label>
+            TTL Seconds (<code>exp - iat</code>)
+            <input id="issueTtl" type="number" value="300" />
+          </label>
+          <label>
+            NBF Offset Seconds
+            <input id="issueNbfOffset" type="number" value="0" />
+          </label>
+          <label>
+            Signing Key ID (<code>kid</code>)
+            <select id="issueKid">
+              <option value="">Default Active Primary</option>
+            </select>
+          </label>
+          <label>
+            Custom JTI (blank = auto)
+            <input id="issueJti" type="text" placeholder="auto-generated CSPRNG jti" />
+          </label>
+          <label class="checkbox-row span-2">
+            <input id="issueAllowNonActive" type="checkbox" />
+            <span>Allow non-active key (for simulating grace/retired key-rotation tokens)</span>
+          </label>
+          <div class="actions-row span-2">
+            <button type="submit" class="btn btn-primary">Mint HS256 Token</button>
+            <button id="issueAndVerifyBtn" type="button" class="btn btn-secondary">Mint &amp; Verify Immediately</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Strict Verifier Policy & Pipeline -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>2. Strict Verifier &amp; Check Pipeline</h2>
+          <span class="badge">POST /api/tokens/verify</span>
+        </div>
+        <div class="form-grid">
+          <label>
+            Expected Issuer (<code>expected_iss</code>)
+            <input id="verifyIss" type="text" value="https://auth.tokenforge.local" />
+          </label>
+          <label>
+            Expected Audience (<code>expected_aud</code>)
+            <input id="verifyAud" type="text" value="tokenforge-api" />
+          </label>
+          <label>
+            Required Scopes
+            <input id="verifyScopes" type="text" value="read:orders" placeholder="e.g. read:orders write:payments" />
+          </label>
+          <label>
+            Clock-Skew Leeway (sec)
+            <input id="verifySkew" type="number" min="0" max="120" value="30" />
+          </label>
+          <label class="checkbox-row span-2">
+            <input id="verifyEnforceReplay" type="checkbox" checked />
+            <span>Enforce <code>jti</code> replay window protection</span>
+          </label>
+          <div class="actions-row span-2">
+            <button id="verifyBtn" type="button" class="btn btn-primary">Verify Token Strictly</button>
+            <button id="replayTriggerBtn" type="button" class="btn btn-warn">Trigger Replay Attack (2x Submit)</button>
+          </div>
+        </div>
+
+        <div id="verifyBanner" class="verify-banner verify-idle">
+          Mint or paste a JWT below, then click <strong>Verify Token Strictly</strong> to inspect the 9-stage verification trace.
+        </div>
+
+        <div id="checksPipeline" class="checks-list" aria-live="polite"></div>
+      </section>
+    </section>
+
+    <!-- Token Inspector & Tamper Triggers -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>3. JWT Inspector &amp; Tamper / Confusion Lab</h2>
+        <div class="tamper-toolbar">
+          <button type="button" class="btn btn-danger-outline tamper-btn" data-attack="alg_none">alg=none Downgrade</button>
+          <button type="button" class="btn btn-danger-outline tamper-btn" data-attack="alg_confusion">Alg Confusion (RS256)</button>
+          <button type="button" class="btn btn-danger-outline tamper-btn" data-attack="escalate_scope">Tamper Payload Scope</button>
+          <button type="button" class="btn btn-danger-outline tamper-btn" data-attack="mutate_sig">Mutate Signature</button>
+          <button type="button" class="btn btn-danger-outline tamper-btn" data-attack="wrong_aud">Wrong Audience</button>
+          <button type="button" class="btn btn-danger-outline tamper-btn" data-attack="retired_kid">Retired KID</button>
+          <button type="button" class="btn btn-danger-outline tamper-btn" data-attack="skew_edge">Clock-Skew Edge (+12s)</button>
+          <button type="button" class="btn btn-danger-outline tamper-btn" data-attack="expired">Hard Expired (-300s)</button>
+          <button type="button" class="btn btn-ghost tamper-btn" data-attack="malformed">Malformed 2-Part</button>
+        </div>
+      </div>
+
+      <label class="token-input-label" for="tokenInput">Raw JWT (`header.payload.signature`)</label>
+      <textarea id="tokenInput" rows="3" spellcheck="false" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."></textarea>
+
+      <div id="segmentedTokenPreview" class="segmented-preview" aria-label="Color-coded JWT segments"></div>
+
+      <div class="decoded-grid">
+        <div class="decoded-box">
+          <h3>Decoded Header <span class="seg-tag seg-h">HEADER</span></h3>
+          <pre id="decodedHeader">{}</pre>
+        </div>
+        <div class="decoded-box">
+          <h3>Decoded Payload <span class="seg-tag seg-p">PAYLOAD</span></h3>
+          <pre id="decodedPayload">{}</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Failure-Mode Analytics & Key Rotation Lifecycle -->
+    <section class="analytics-grid">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>4. Rejection-Reason Failure Modes</h2>
+          <span class="badge">GET /api/analytics/failure-modes</span>
+        </div>
+        <div id="failureModesChart" class="bars-container"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>5. Key Rotation Lifecycle &amp; Latency Distribution</h2>
+          <span class="badge">GET /api/keys</span>
+        </div>
+        <div id="latencyBars" class="latency-strip"></div>
+        <h3 class="subhead">Signing &amp; Verification Keyring</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Key ID (<code>kid</code>)</th>
+                <th>Status</th>
+                <th>Alg</th>
+                <th>Policy Notes</th>
+              </tr>
+            </thead>
+            <tbody id="keyringTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- Audit Log Explorer -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>6. Security Audit Log Explorer</h2>
+        <div class="audit-controls">
+          <select id="auditOutcomeFilter" aria-label="Filter by outcome">
+            <option value="">All Outcomes</option>
+            <option value="ALLOW">ALLOW</option>
+            <option value="DENY">DENY</option>
+          </select>
+          <input id="auditSearchInput" type="search" placeholder="Search reason, sub, jti, kid, tag..." />
+          <button id="auditRefreshBtn" type="button" class="btn btn-secondary">Filter Logs</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table audit-table">
+          <thead>
+            <tr>
+              <th>Time (UTC)</th>
+              <th>Event</th>
+              <th>Outcome</th>
+              <th>Reason Code</th>
+              <th>KID</th>
+              <th>Alg</th>
+              <th>Aud</th>
+              <th>JTI</th>
+              <th>Skew (s)</th>
+              <th>Latency</th>
+              <th>Scenario</th>
+            </tr>
+          </thead>
+          <tbody id="auditTableBody"></tbody>
+        </table>
+      </div>
+      <p id="auditMeta" class="table-footnote"></p>
+    </section>
+  </main>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
